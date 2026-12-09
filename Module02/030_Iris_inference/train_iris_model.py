@@ -1,6 +1,6 @@
-"""Instructor preparation only. Run from any directory; requires CPU PyTorch and NumPy.
+"""How we made weights.pt, metadata.json and test.csv. You don't need to run this.
 
-No tuning against the test samples: fixed seed, architecture, and update count.
+Nothing here was tuned using the test samples.
 """
 import hashlib
 import json
@@ -50,7 +50,7 @@ def main():
     metadata["test_accuracy"] = float((predictions == y[test]).float().mean())
     torch.save(model.state_dict(), HERE / "weights.pt")
     (HERE / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    # Export every test sample, in the order drawn: no cherry-picked successes.
+    # Save every test sample, in the order drawn. No cherry-picking!
     lines = [",".join([*FEATURES, "species"])]
     lines += ["{:.1f},{:.1f},{:.1f},{:.1f},{}".format(*x_raw[i].tolist(), int(y[i]))
               for i in test]

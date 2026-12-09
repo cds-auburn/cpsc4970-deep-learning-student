@@ -1,6 +1,6 @@
-"""Instructor preparation only. Run from any directory; requires CPU PyTorch.
+"""How we made weights.pt, metadata.json and demo.csv. You don't need to run this.
 
-No tuning against held-out records: fixed seed, architecture, and update count.
+Nothing here was tuned using the demo records.
 """
 import csv
 import hashlib
@@ -22,7 +22,7 @@ def main():
     records = []
     for index, row in enumerate(csv.reader(source.open()), start=1):
         original = dict(zip(FIELDS, row))
-        # The five selected inputs have no missing values in Cleveland.
+        # The five columns we use have no missing values.
         record = {k: float(original[k]) for k in CONTINUOUS}
         record.update(cp=int(float(original["cp"])),
                       target=int(float(original["num"]) > 0), source_row=index)
@@ -63,7 +63,7 @@ def main():
     metadata["heldout_accuracy"] = float((predictions == y[heldout]).float().mean())
     torch.save(model.state_dict(), HERE / "weights.pt")
     (HERE / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    # Export every held-out record, in source order: no cherry-picked successes.
+    # Save every held-out record, in file order. No cherry-picking!
     with (HERE / "demo.csv").open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=["source_row", *CONTINUOUS, "cp", "target"])
         writer.writeheader()

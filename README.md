@@ -9,5 +9,3 @@ standalone script, helper modules, model files, data files and a README.
 
 Paths in the lecture slides, such as `test.csv`, are relative to the
 demonstration's folder. Open the notebook, or run the scripts, from there.
-Downloaded model weights go to an ignored `artifacts/` folder inside the
-demonstration's folder.

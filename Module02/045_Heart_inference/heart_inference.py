@@ -1,4 +1,4 @@
-"""Offline inference; run from any directory with PyTorch installed."""
+"""Classify all 61 demo records. Needs PyTorch; no network."""
 import csv
 import torch
 from heart_model import HERE, load_model, prepare

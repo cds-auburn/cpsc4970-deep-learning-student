@@ -1,4 +1,4 @@
-"""Offline inference; run from any directory with PyTorch and NumPy installed."""
+"""Classify all 25 test samples. Needs PyTorch and NumPy; no network."""
 import numpy as np
 import torch
 from iris_model import HERE, load_model, prepare

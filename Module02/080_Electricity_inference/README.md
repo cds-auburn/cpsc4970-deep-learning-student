@@ -1,135 +1,148 @@
-# Pretrained electricity-demand forecasting demonstration
+# Electricity-demand forecaster
 
-The demo uses Amazon's [Chronos-Bolt Tiny](https://huggingface.co/amazon/chronos-bolt-tiny)
-through the `chronos-forecasting` library, pinned at 2.3.2. `manifest.json` pins
-the model revision (`a0e552de`) and the SHA-256 hash of every downloaded file.
-Model references: the [model card](https://huggingface.co/amazon/chronos-bolt-tiny),
-[Amazon's Chronos-Bolt overview](https://aws.amazon.com/blogs/machine-learning/fast-and-accurate-zero-shot-forecasting-with-chronos-bolt-and-autogluon/),
-and the [Chronos paper](https://arxiv.org/abs/2403.07815). The model card lists
-the weights under Apache 2.0. Data provenance and attribution are under
-**Demand data** below.
+A small model we trained for the course. Give it one week of half-hourly
+electricity demand and it predicts the next half hour.
 
-The model card describes a T5 encoder-decoder with about 9 million parameters,
-trained on nearly 100 billion time-series observations. The publisher does not
-list individual training series at the level of our excerpt, so **whether these
-NESO observations were in the training data is not established**. Treat the
-example as an illustration of inference, not a held-out test.
+This is the demo for lecture M2-080.
 
-`electricity_model.py` supplies `load_pipeline()`, which verifies the
-cached files and returns a CPU `ChronosBoltPipeline` in evaluation mode, and
-`load_example()`, which returns the timestamps and the 168/24 history/future
-split used by the standalone script.
+## The model
 
-## Prepare once, run offline
+A linear model: 336 inputs, one output. Each input is multiplied by its own
+learned weight, the results are added, and one more learned number (the bias)
+is added to that. That's 337 parameters. In PyTorch it is `nn.Linear(336, 1)`.
 
-Use the course image, then add the pinned libraries. From this folder:
+We trained it on Great Britain's national demand for every half hour from 2001
+through 2023: 402,864 week-long histories, each with the half hour that
+follows. Nothing from 2024 on was used.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `demand_model.py` | Three helpers: `load_model()`, `make_windows()` and `forecast()`. |
+| `weights.pt` | The trained weights. |
+| `metadata.json` | The window size, and the mean and standard deviation from training. |
+| `demand.csv` | Demand for every half hour, January 1, 2024 through November 13, 2026. The lecture uses this. |
+| `electricity_inference.py` | A script: the lecture's numbers and plots, saved in `artifacts/results/`. |
+| `example-results.json` | The numbers we got. |
+| `train_demand_model.py` | How we trained the model. You don't need to run it. |
+| `prepare_electricity_demo.py` | Downloads the demand data since 2001. Only needed for retraining. |
+| `requirements.txt` | The libraries to install. |
+
+## Setup
+
+Start from the course image. From this folder:
 
 ```sh
 python -m pip install -r requirements.txt
-python prepare_electricity_demo.py
 python electricity_inference.py
 ```
 
-Verified on Linux x86_64 CPU in the course Docker image: Python 3.14.7,
-PyTorch 2.15.0, chronos-forecasting 2.3.2, transformers 5.23.0, NumPy 2.5.5,
-Matplotlib 3.11.2. `verified-environment.txt` records every installed package.
-The notebook additionally needs Jupyter with `ipykernel` (7.4.0 was used).
-macOS and GPU execution have not been checked.
+Nothing is downloaded. The model and the data are already here.
 
-Only preparation needs the network. It downloads the model's `config.json`,
-its 35 MB `model.safetensors`, the model card, and NESO's 2024 demand file
-(1.8 MB) into ignored `artifacts/cache/`, verifying each hash
-against `manifest.json`. It then rewrites the two small tracked CSV excerpts in
-this folder. A changed upstream file is an error, never a silent
-replacement. `load_pipeline()` loads with `local_files_only=True` and refuses
-missing or altered weights rather than downloading.
+We have run this with Python 3.11 and PyTorch 2.2.2 on macOS. We have **not**
+yet run it in the course Docker image. A notebook also needs Jupyter with
+`ipykernel`.
 
-The standalone script writes `example-results.json` and the five lecture plots
-to ignored `artifacts/results/`. The `example-results.json` in this folder
-is a saved copy of that output.
+## The lecture notebook
 
-For the live demonstration, open
-[`electricity_inference.ipynb`](electricity_inference.ipynb) from this folder
-and run its Setup cell before presenting. Setup loads `pipeline`; slide code
-with relative paths runs as written. The sections follow the slides: Demand alone, Load the model,
-The history, Make a forecast, The next day, A range of possibilities, and A
-shorter history. Every
-code cell has been executed; saved outputs are omitted so students see a fresh
-run.
+The notebook from the lecture is added to this folder after the lecture is
+recorded. Open it from here so it can find the helpers, the model files and
+the data.
 
 ## Input and output contract
 
-**Input.** A float tensor of shape `(N, W)`: `N` histories, each `W` ordered,
-equally spaced values of one variable. The Chronos documentation calls a
-history the *context*; the lecture and our code say *history*. The demo passes `(1, 168)`: one week of
-hourly demand in MW. The model receives values only. It has no timestamps,
-units, or other features, so one step means one hour only because the data
-were prepared hourly. The checkpoint accepts up to 2,048 context values.
+### Input
 
-**Scaling.** Pass raw values. Chronos-Bolt standardizes each history with that
-history's own mean and standard deviation, and the pipeline converts its
-forecasts back to the input's units. The model was trained the same way: its
-`forward` applies the same per-history scale to the training targets. So this
-is still "prepare the input the way training did", although the tabular model
-met that rule with saved training statistics. In `chronos-forecasting` 2.3.2
-see `InstanceNorm` in `chronos/chronos_bolt.py`, used by
-`ChronosBoltModelForForecasting.encode` and `forward`. Do not standardize the history yourself,
-and never include the values being forecast when preparing the input.
+A float tensor of shape `(N, 336)`: `N` histories. Each history is 336
+consecutive half-hourly demand values, oldest first. That is one week.
 
-**Output.** `pipeline.predict(context, prediction_length=24)` returns shape
-`(N, 9, 24)`: history, quantile, future step. The nine rows match
-`pipeline.quantiles`, `[0.1, 0.2, ..., 0.9]`; row 4 is the median. All steps
-are produced from the same history in one call. The checkpoint was trained for
-horizons up to 64 steps; the library warns beyond that.
-`ChronosBoltPipeline.predict` runs the model under `torch.no_grad()` (same
-file), so no gradient information is kept and the weights do not change;
-`forecasts.requires_grad` is `False`. `load_pipeline()` calls `eval()`.
+Standardize the values first, with the mean and standard deviation in
+`metadata.json`:
 
-The model expects the value to fall below its 0.9 quantile 9 times in 10 and
-below its 0.1 quantile 1 time in 10, so for each hour it expects the value
-between indexes 0 and 8 about 8 times in 10. That is the model's estimate of
-its uncertainty, not a guarantee for any particular day.
+```python
+x = (history - metadata["mean"]) / metadata["std"]
+```
 
-## Recorded example
+Those two numbers came from the training data. Don't recompute them from your
+own history!
 
-`example-results.json` holds all nine quantiles for the 24 forecast hours, the
-24 observed values, and the environment. For January 15, 2024 (UTC):
+The model sees values only. It gets no timestamps, no temperature and no
+weather.
 
-- the first three median forecasts are 25,021, 24,690 and 24,415 MW;
-- the first hour's median is 220 MW below the observed 25,241 MW;
-- the median peaks at 42,092 MW at 17:00 against an observed 45,095.5 MW; and
-- the observed value is above the 0.1–0.9 quantile band for the last seven
-  hours (17:00–23:00) and inside it for the first seventeen;
-- the history's highest hour is 43,580.5 MW, below January 15's observed peak;
-  and
-- given only the last 24 hours (a Sunday) the median peaks at 38,943 MW.
+### Output
 
-No accuracy is reported from one day. The run has no sampling or random
-augmentation; a rerun in the verified environment reproduced the saved JSON
-byte for byte. Values may differ slightly across library versions and
-platforms, so compare with a numerical tolerance elsewhere.
+Shape `(N, 1)`: the next half hour for each history, **standardized**. Convert
+it back to MW:
+
+```python
+prediction = model(x) * metadata["std"] + metadata["mean"]
+```
+
+It is a number, not a set of class scores. There is no `argmax`.
+
+### More than one half hour
+
+The model only predicts one step. For a longer forecast, put each prediction
+at the end of the window, drop the oldest value, and predict again.
+`forecast(model, history, metadata, steps=48)` does this, starting from
+histories in MW and returning MW.
+
+Later steps are built on earlier predictions, so the misses build up.
+
+## Our results
+
+All from `demand.csv`, which the model never saw in training.
+
+The lecture's example: the week of January 8–14, 2024, then January 15.
+
+- Next half hour: 24,798 MW predicted, 24,975 MW observed.
+- The day-long forecast peaks at 42,464 MW at 17:30. The observed peak was
+  45,202 MW, higher than anything in the week before (43,764 MW).
+
+Every window in the file:
+
+| | Average miss |
+|---|---|
+| Next half hour, our model (49,968 predictions) | 263 MW |
+| Next half hour, "same as the last half hour" | 669 MW |
+| A full day ahead, our model (49,921 forecasts) | 1,385 MW |
+| A full day ahead, "same time yesterday" | 1,903 MW |
+
+Typical demand in these years is about 26,000 MW. `example-results.json` has
+every number. Other library versions can give slightly different ones.
 
 ## Demand data
 
-Source: [NESO Historic Demand Data 2024](https://www.neso.energy/data-portal/historic-demand-data/historic_demand_data_2024),
+[NESO Historic Demand Data](https://www.neso.energy/data-portal/historic-demand-data),
 published by Great Britain's National Energy System Operator under the
 [NESO Open Data Licence](https://www.neso.energy/data-portal/neso-open-licence).
 
 Supported by National Energy SO Open Data.
 
-| File | Contents |
-|---|---|
-| `neso-half-hourly.csv` | The `ND` (National Demand, MW) column for the 48 settlement periods of each day, January 8–15, 2024: 384 rows. |
-| `neso-hourly.csv` | The mean of each hour's two half-hourly values: 192 rows. `hour_start_utc` marks the start of the hour. |
+`demand.csv` has two columns:
 
-Each half-hourly value covers an equal interval, so their mean is the hour's
-average power in MW, not energy. January has no clock change in Great Britain,
-so the settlement periods of these eight days align with UTC hours.
+- `time_utc`: the start of the half hour.
+- `national_demand_mw`: NESO's `ND` column (National Demand, MW).
 
-The lecture uses the first 168 hourly values (January 8–14, Monday through
-Sunday) as the model's history and the last 24 (Monday, January 15) only for
-comparison with the forecast.
+NESO numbers the half hours of each local day (46 or 50 of them when the
+clocks change). We converted those to UTC, so every row is 30 minutes after
+the one before.
 
-`prepare_electricity_demo.py` downloads the source file, checks its
-SHA-256 hash against `manifest.json`, and regenerates both
-excerpts. The complete source file stays in the ignored cache.
+## Retraining
+
+```sh
+python prepare_electricity_demo.py
+python train_demand_model.py
+```
+
+The first downloads NESO's yearly files to `artifacts/raw/`, which Git
+ignores, and rebuilds `demand.csv`. The second writes `weights.pt` and
+`metadata.json`.
+
+A linear model has an exact best fit, so the training script computes it
+directly. There are no epochs and no random numbers. A later module covers
+how models are trained.
+
+NESO still updates its recent files, so a rebuilt `demand.csv` may not match
+ours exactly.

@@ -1,55 +1,77 @@
-"""Fetch the pinned model; reproduce the January 8–15 NESO hourly excerpt."""
+"""Download NESO's yearly demand files and join them. Only needed to retrain the model.
+
+Writes two files:
+    artifacts/neso-half-hourly-all.csv   every half hour since 2001 (training reads this)
+    demand.csv                           2024 onward (the lecture reads this)
+
+Standard library only. Yearly files are kept in artifacts/raw/ and not downloaded again.
+"""
 
 import csv
-import hashlib
-import io
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.request import urlopen
+from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parent
+RAW = HERE / "artifacts/raw"
+PACKAGE = "https://api.neso.energy/api/3/action/datapackage_show?id=historic-demand-data"
+LONDON = ZoneInfo("Europe/London")
+FORMATS = ["%Y-%m-%d", "%d-%b-%Y", "%d-%b-%y"]   # The yearly files don't agree.
+DEMO_START = "2024-01-01"
+DEMO_END = "2026-11-13"                           # Last complete day when we built demand.csv.
+
+
+def download():
+    RAW.mkdir(parents=True, exist_ok=True)
+    with urlopen(PACKAGE, timeout=120) as response:
+        resources = json.load(response)["result"]["resources"]
+    for resource in resources:
+        path = RAW / f"{resource['name'][-4:]}.csv"
+        if resource["format"] == "CSV" and not path.exists():
+            with urlopen(resource["path"], timeout=300) as response:
+                path.write_bytes(response.read())
+
+
+def parse_date(text):
+    for pattern in FORMATS:
+        try:
+            return datetime.strptime(text.title(), pattern).date()
+        except ValueError:
+            pass
+    raise ValueError(f"Unrecognized date: {text}")
+
+
+def start_utc(day, period):
+    """Settlement period 1 starts at local midnight. Each one lasts 30 minutes."""
+    midnight = datetime(day.year, day.month, day.day, tzinfo=LONDON).astimezone(timezone.utc)
+    return midnight + timedelta(minutes=30 * (period - 1))
 
 
 def main():
-    manifest = json.loads((HERE / "manifest.json").read_text())
-    cache = HERE / "artifacts/cache"
-    cache.mkdir(parents=True, exist_ok=True)
-    for name, spec in manifest["files"].items():
-        path = cache / name
-        if not path.exists():
-            with urlopen(spec["url"], timeout=120) as response:
-                payload = response.read()
-            if hashlib.sha256(payload).hexdigest() != spec["sha256"]:
-                raise ValueError(f"Upstream file changed: {name}; do not silently replace it")
-            path.write_bytes(payload)
-        if hashlib.sha256(path.read_bytes()).hexdigest() != spec["sha256"]:
-            raise ValueError(f"Cached file has wrong hash: {path}")
+    download()
+    rows = []
+    for path in sorted(RAW.glob("*.csv")):
+        with path.open(newline="") as stream:
+            for record in csv.DictReader(stream):
+                if record.get("FORECAST_ACTUAL_INDICATOR", "A") != "A":
+                    continue  # The current year's file ends with forecasts.
+                day = parse_date(record["SETTLEMENT_DATE"])
+                rows.append((start_utc(day, int(record["SETTLEMENT_PERIOD"])), int(record["ND"])))
+    rows.sort()
+    rows = [(time.strftime("%Y-%m-%dT%H:%M:%SZ"), demand) for time, demand in rows]
+    if any(datetime.fromisoformat(b[0][:-1]) - datetime.fromisoformat(a[0][:-1]) != timedelta(minutes=30)
+           for a, b in zip(rows, rows[1:])):
+        raise ValueError("The half hours are not consecutive")
 
-    # January has no clock changes. Use only these eight complete GMT days.
-    rows = list(csv.DictReader(io.StringIO((cache / "demanddata_2024.csv").read_text())))
-    selected = []
-    hourly = []
-    for day_index in range(8):
-        date = datetime(2024, 1, 8) + timedelta(days=day_index)
-        day = [r for r in rows if datetime.strptime(r["SETTLEMENT_DATE"], "%d-%b-%Y") == date]
-        day.sort(key=lambda r: int(r["SETTLEMENT_PERIOD"]))
-        assert [int(r["SETTLEMENT_PERIOD"]) for r in day] == list(range(1, 49))
-        for r in day:
-            selected.append([date.date().isoformat(), r["SETTLEMENT_PERIOD"], r["ND"]])
-        for hour in range(24):
-            # Equal-duration half hours: average power (MW), not summed energy.
-            demand = (float(day[2 * hour]["ND"]) + float(day[2 * hour + 1]["ND"])) / 2
-            hourly.append([(date + timedelta(hours=hour)).isoformat() + "Z", demand])
-    for name, header, values in [
-        ("neso-half-hourly.csv", ["settlement_date", "settlement_period", "national_demand_mw"], selected),
-        ("neso-hourly.csv", ["hour_start_utc", "national_demand_mw"], hourly),
-    ]:
-        with (HERE / name).open("w", newline="") as stream:
+    demo = [row for row in rows if DEMO_START <= row[0][:10] <= DEMO_END]
+    for path, selected in [(HERE / "artifacts/neso-half-hourly-all.csv", rows), (HERE / "demand.csv", demo)]:
+        with path.open("w", newline="") as stream:
             writer = csv.writer(stream, lineterminator="\n")
-            writer.writerow(header)
-            writer.writerows(values)
-        print(name, len(values), hashlib.sha256((HERE / name).read_bytes()).hexdigest())
+            writer.writerow(["time_utc", "national_demand_mw"])
+            writer.writerows(selected)
+        print(f"{path.name}: {len(selected):,} half hours, {selected[0][0]} through {selected[-1][0]}")
 
 
 if __name__ == "__main__":

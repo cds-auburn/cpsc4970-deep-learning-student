@@ -1,4 +1,4 @@
-"""Shared model definition and saved preprocessing for the Iris classifier."""
+"""The Iris model and two helpers: load_model() and prepare()."""
 import json
 from pathlib import Path
 
@@ -15,7 +15,7 @@ def architecture():
 
 
 def prepare(measurements, metadata):
-    """Standardize raw measurements in centimeters, shape (N, 4), with the saved scales."""
+    """Standardize measurements (in cm, shape (N, 4)) the way training did."""
     x = torch.as_tensor(measurements, dtype=torch.float32)
     if x.ndim != 2 or x.shape[1] != 4 or not torch.isfinite(x).all():
         raise ValueError("Expected finite measurements with shape (N, 4)")
@@ -25,6 +25,7 @@ def prepare(measurements, metadata):
 
 
 def load_model():
+    """Build the network, load weights.pt and read metadata.json."""
     metadata = json.loads((HERE / "metadata.json").read_text())
     model = architecture()
     model.load_state_dict(torch.load(HERE / "weights.pt", map_location="cpu",

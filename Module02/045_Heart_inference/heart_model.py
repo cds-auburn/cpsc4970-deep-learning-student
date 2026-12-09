@@ -1,4 +1,4 @@
-"""Shared model definition and frozen preprocessing contract."""
+"""The heart-disease model and two helpers: load_model() and prepare()."""
 import json
 from pathlib import Path
 
@@ -16,7 +16,7 @@ def architecture():
 
 
 def prepare(records, metadata):
-    """Accept named CSV records; never use the target as an input."""
+    """Turn patient records into model input, shape (N, 8). The target is never used."""
     numeric = torch.tensor([[float(row[k]) for k in metadata["continuous"]]
                             for row in records], dtype=torch.float32)
     category = torch.tensor([int(row["cp"]) for row in records])
@@ -30,6 +30,7 @@ def prepare(records, metadata):
 
 
 def load_model():
+    """Build the network, load weights.pt and read metadata.json."""
     metadata = json.loads((HERE / "metadata.json").read_text())
     model = architecture()
     model.load_state_dict(torch.load(HERE / "weights.pt", map_location="cpu",

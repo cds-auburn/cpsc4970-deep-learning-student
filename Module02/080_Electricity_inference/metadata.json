@@ -1,0 +1,11 @@
+{
+  "window": 336,
+  "minutes_per_step": 30,
+  "mean": 33930.115047123014,
+  "std": 8411.127673685405,
+  "units": "MW",
+  "training_first": "2001-01-01T00:00:00Z",
+  "training_last": "2023-12-31T23:30:00Z",
+  "training_values": 403200,
+  "training_samples": 402864
+}

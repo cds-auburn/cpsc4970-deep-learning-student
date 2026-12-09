@@ -1,43 +1,38 @@
-# Frozen classroom heart-disease model
+# Heart-disease classifier
 
-A course-trained demonstration, not a clinical prediction system. It classifies
-presence/absence labels in historical Cleveland records, not future heart attacks.
+A small model we trained for this course. Give it four measurements and a
+chest-pain category from a patient record and it predicts whether heart
+disease was recorded: absence or presence.
 
-## Data and attribution
+This was the demo for an earlier version of lecture M2-045. The lecture now
+uses `045_Mammogram_inference`. This one is an extra.
 
-Janosi, A., Steinbrunn, W., Pfisterer, M., & Detrano, R. (1989).
-[Heart Disease, UCI](https://doi.org/10.24432/C52P4X),
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-Downloaded 2026-11-09 from
-`https://archive.ics.uci.edu/static/public/45/heart+disease.zip`.
-Original documentation and 303-row processed Cleveland file are retained in this
-folder (`heart-disease.names`, `processed.cleveland.data`); metadata records the source SHA-256.
+**This is a classroom example, not a medical tool.** It labels old records. It
+does not predict anyone's future.
 
-## Files and supplied helpers
+## Files
 
-This README provides the instructions for using the model. `metadata.json`
-holds values used by the code: feature order, training means and standard
-deviations, and class labels. `weights.pt` holds the learned weights and biases.
-Keep the weights and metadata together.
+| File | What it is |
+|---|---|
+| `heart_inference.py` | A script that classifies all 61 demo records. |
+| `heart_model.py` | Two helpers: `load_model()` and `prepare()`. |
+| `weights.pt` | The learned weights and biases. |
+| `metadata.json` | Feature order, training means and standard deviations, labels. |
+| `demo.csv` | The 61 records the model was **not** trained on. |
+| `processed.cleveland.data` | All 303 records, as downloaded. |
+| `heart-disease.names` | The original description of every column. |
+| `train_heart_model.py` | How we made the weights, metadata and demo file. You don't need to run it. |
 
-[`heart_model.py`](heart_model.py) supplies the matching network
-architecture and two helpers:
-
-- `load_model()` builds the network, restores the saved weights, selects
-  evaluation behavior, and returns `(model, metadata)`.
-- `prepare(records, metadata)` implements the input preparation described below.
-  Pass a list of dictionaries containing the named, **unstandardized** measurements
-  and chest-pain codes. The helper returns a float32 tensor of shape `(N, 8)`.
-
-[`demo.csv`](demo.csv) contains 61 records kept out
-of training, with recorded labels for comparison. Its `target` and `source_row`
-columns are not model inputs.
+Keep `weights.pt` and `metadata.json` together. The saved means, standard
+deviations and labels only make sense with these weights.
 
 ## Input preparation
 
-Each patient supplies four continuous measurements and one chest-pain category.
-Use the following units and continuous-feature order, recorded in
-`metadata["continuous"]`:
+The model wants a float32 tensor of shape `(N, 8)`: one row per patient. A
+single patient is `(1, 8)`.
+
+**Columns 0 to 3** are measurements, in this order (also in
+`metadata["continuous"]`):
 
 | Column | Key | Measurement | Unit |
 |---|---|---|---|
@@ -46,58 +41,60 @@ Use the following units and continuous-feature order, recorded in
 | 2 | `chol` | Serum cholesterol | mg/dL |
 | 3 | `thalach` | Maximum heart rate achieved | beats/min |
 
-1. Convert these measurements to float32 values in an `(N, 4)` tensor, with one
-   row per patient.
-2. Standardize each column: `(value - mean) / std`, using the corresponding
-   entries in `metadata["mean"]` and `metadata["std"]`. These statistics were
-   computed from the 242 training records, using population standard deviations
-   (`correction=0`). Reuse them unchanged; do not recompute statistics from the
-   patients being classified.
-3. Encode `cp` in four one-hot positions ordered 1–4: typical angina, atypical
-   angina, non-anginal pain, asymptomatic. Subtract one from the category code
-   before `one_hot(..., num_classes=4)`. For example, code 4 becomes `[0, 0, 0, 1]`.
-   Convert the indicators to float32 and leave them unstandardized.
-4. Append those four indicators after the four standardized measurements.
-   The final input has shape `(N, 8)`, including `(1, 8)` for a single patient.
+Standardize each one before the model sees it:
 
-`prepare(records, metadata)` performs all four steps. Supply finite measurements
-and integer `cp` codes 1–4; no missing-value imputation is provided. The five
-selected features are complete across all 303 Cleveland records; missing values
-in other source columns are irrelevant to this model. Keep the target and source
-row number out of the input.
+```python
+x = (measurements - mean) / std
+```
+
+Use `metadata["mean"]` and `metadata["std"]`. They came from the 242 training
+records (population standard deviation, `correction=0`). Don't compute new
+ones from the patients you are classifying!
+
+**Columns 4 to 7** are the chest-pain category `cp` as a one-hot vector:
+
+| `cp` | Meaning | One-hot |
+|---|---|---|
+| 1 | Typical angina | `[1, 0, 0, 0]` |
+| 2 | Atypical angina | `[0, 1, 0, 0]` |
+| 3 | Non-anginal pain | `[0, 0, 1, 0]` |
+| 4 | Asymptomatic | `[0, 0, 0, 1]` |
+
+The codes start at 1, so subtract one before `one_hot(..., num_classes=4)`.
+Don't standardize these four values.
+
+`prepare(records, metadata)` does all of this for you. Give it a list of
+dictionaries with the original values, like the rows `csv.DictReader` returns.
+It has no way to fill in a missing value. (These five columns have none in the
+303 records.)
+
+The recorded label (`target`) and `source_row` are **not** inputs.
 
 ## Interpreting outputs
 
-`model(x)` returns raw class scores (logits) with shape `(N, 2)`. Each output row
-corresponds to the same input patient. The column meanings come from
-`metadata["labels"]`:
+`model(x)` returns shape `(N, 2)`: two scores for each patient. The columns
+are in the order of `metadata["labels"]`:
 
 | Column | Label | Meaning in these records |
 |---|---|---|
-| 0 | `absence` | Original diagnosis code `num` was 0 |
-| 1 | `presence` | Original diagnosis code `num` was 1, 2, 3, or 4 |
+| 0 | `absence` | The original diagnosis code `num` was 0. |
+| 1 | `presence` | The original diagnosis code `num` was 1, 2, 3 or 4. |
 
-The larger score selects the predicted class. Use `scores.argmax(dim=1)` to
-obtain one class index per patient, then look up each index in
-`metadata["labels"]`. The recorded binary target in `demo.csv` is `int(num > 0)`
-and is used only to check predictions.
+The larger score is the prediction. `scores.argmax(dim=1)` gives one column
+index per patient.
 
-For nonnegative class scores that sum to one per patient, use
-`scores.softmax(dim=1)`. This preserves the winning class; these values have not
-been established as calibrated clinical probabilities. The task is disease
-presence in historical records, not future heart-attack risk.
+`scores.softmax(dim=1)` rescales each row so its two scores are positive and
+add up to one. The winner stays the same. These are still not probabilities
+you can trust, and certainly not medical ones.
 
-## Run inference
+## Try it
 
-Requires CPU PyTorch; the supplied files run offline. From this folder,
-run this example in Python or a notebook:
+You need PyTorch. A CPU is plenty, and nothing
+needs a network connection. Run this from the demo's folder:
 
 ```python
 import csv
-import sys
 import torch
-
-sys.path.insert(0, "demos")
 from heart_model import load_model, prepare
 
 model, metadata = load_model()
@@ -105,76 +102,54 @@ with open("demo.csv", newline="") as file:
     records = list(csv.DictReader(file))
 
 x = prepare(records[:3], metadata)
-model.eval()
 with torch.inference_mode():
     scores = model(x)
 
 class_ids = scores.argmax(dim=1)
-labels = [metadata["labels"][i] for i in class_ids.tolist()]
-print(x.shape, scores.shape)  # torch.Size([3, 8]) torch.Size([3, 2])
-print(labels)               # ['presence', 'presence', 'absence']
-print(scores.softmax(dim=1))
+print([metadata["labels"][i] for i in class_ids.tolist()])
+# ['presence', 'presence', 'absence']
 ```
 
-The input helper handles normalization; do not standardize the records before
-passing them to it. To run the existing all-record demo from this folder:
+Or classify all 61 demo records:
 
 ```sh
 python heart_inference.py
 ```
 
-## Instructor preparation and evaluation
+## The lecture notebook
 
-Requires CPU PyTorch. Verified with Python 3.12.15 and PyTorch 2.2.2 on macOS.
-On 2026-11-18 the M2-045 slide code and every notebook cell were also executed
-with Python 3.14.7 and PyTorch 2.15.0 on Linux CPU in the course Docker image;
-the saved weights reproduced the slide values to three decimals.
-The demo needs only PyTorch and Python's standard library, with no network or
-training. It loads a plain tensor state_dict with `weights_only=True`.
+The notebook from the lecture is added to this folder after the lecture is
+recorded. Open it from here so it can find the helpers, the model files and
+the data.
 
-To regenerate the supplied weights, metadata and demo CSV, run from this folder:
+## How good is it?
 
-```sh
-python train_heart_model.py
-```
+Not very! It gets 41 of the 61 demo records right (67%). The second demo
+record is one of the mistakes, and the model gives it a large score anyway.
 
-Instructor preparation: seed 497030, one CPU thread, deterministic operations.
-A stratified random split assigns 242 records to training and 61 to the demo;
-metadata saves source-row lists. Only training rows determine standardization.
-Architecture 8 → 12 → 2, ReLU between linear layers; full-batch Adam, learning
-rate 0.01, weight decay 0.02, exactly 500 updates. Settings were fixed before
-examining held-out predictions; no tuning or selection against those results.
+That is one small test, not a benchmark, and nothing like a clinical study.
 
-All held-out rows are exported in source order. Accuracy 41/61 (67.2%); confusion
-counts with actual classes as rows and predictions as columns in absence/presence
-order: `[[22, 11], [9, 19]]`. This modest single-split result is an instructor
-check, not clinical validation or a benchmark. The lecture shows source rows
-2, 11, 12, the first three demo records, including a mistake.
+## How it was trained
 
-Keep weights and metadata together. Regeneration across library versions or
-platforms can change numerical results. The supplied `heart_model.py` defines
-the matching architecture and equivalent preprocessing shown in the slides.
-Run slide cells in sequence after the notebook's Setup and Load the model cells.
-Training and split methodology are deferred to later lectures.
+You don't need any of this to use the model.
 
-## Live notebook
+- A random shuffle (seed 497030) kept 20% of each class out of training: 61
+  records in `demo.csv`, 242 for training. `metadata.json` lists which rows
+  went where.
+- The network is 8 → 12 → 2 with ReLU after the hidden layer.
+- Training was 500 updates of Adam on all 242 records at once, with learning
+  rate 0.01 and weight decay 0.02.
+- We chose these settings before looking at any predictions for the demo
+  records.
+- We trained with PyTorch 2.2.2, then checked the saved weights with PyTorch
+  2.15.0 in the course Docker image. Retrain with other versions and the
+  numbers can change a little.
 
-Open [`heart_inference.ipynb`](heart_inference.ipynb) in a Jupyter
-kernel with PyTorch and pandas. Run its Setup and Load the model cells before
-presenting; they load the CSV records, frozen `model` and saved `metadata`.
-Setup is initially collapsed
-in notebook frontends that support the saved metadata. The slide snippets
-continue that session. Open the notebook from this folder.
+## Data
 
-The lecture is M2-045. Three
-demonstrations match it: first predict for one patient,
-then reconstruct and inspect all eight input values, then try another patient
-and compare predictions for three records. The middle section shows both raw
-scores and their softmax transformation before decoding the label. The final
-optional cell checks all 61 demo records. The recorded target is used only for
-comparison and never included in the model input.
+Janosi, A., Steinbrunn, W., Pfisterer, M., & Detrano, R. (1989).
+[Heart Disease](https://doi.org/10.24432/C52P4X). UCI Machine Learning
+Repository, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Every notebook cell and the slide snippets have been executed; reconstruction
-matches the shared helper and the predictions reproduce the existing frozen
-model's results. The standalone script remains the simple all-record terminal
-demo and needs neither pandas nor notebook support.
+`processed.cleveland.data` and `heart-disease.names` come from
+`https://archive.ics.uci.edu/static/public/45/heart+disease.zip`, unchanged.
