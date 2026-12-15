@@ -68,7 +68,7 @@ dictionaries with the original values, like the rows `csv.DictReader` returns.
 It has no way to fill in a missing value. (These five columns have none in the
 303 records.)
 
-The recorded label (`target`) and `source_row` are **not** inputs.
+The actual diagnosis (`target`) and `source_row` are **not** inputs.
 
 ## Interpreting outputs
 

@@ -13,21 +13,21 @@ does not diagnose anyone.
 
 | File | What it is |
 |---|---|
-| `mass_inference.py` | A script that classifies all 166 demo records. |
+| `mass_inference.py` | A script that classifies all 166 test records. |
 | `mass_model.py` | Two helpers: `load_model()` and `prepare()`. |
 | `weights.pt` | The learned weights and biases. |
 | `metadata.json` | Input order, the training mean and standard deviation of age, labels. |
-| `demo.csv` | The 166 records the model was **not** trained on. |
+| `test.csv` | The 166 records the model was **not** trained on. |
 | `mammographic_masses.data` | All 961 records, as downloaded. |
 | `mammographic_masses.names` | The original description of every column. |
-| `train_mass_model.py` | How we made the weights, metadata and demo file. You don't need to run it. |
+| `train_mass_model.py` | How we made the weights, metadata and test file. You don't need to run it. |
 
 Keep `weights.pt` and `metadata.json` together. The saved mean, standard
 deviation and labels only make sense with these weights.
 
 ## The columns
 
-`demo.csv` has one row per mass:
+`test.csv` has one row per mass:
 
 | Column | Kind | Values |
 |---|---|---|
@@ -96,7 +96,7 @@ import torch
 from mass_model import load_model, prepare
 
 model, metadata = load_model()
-with open("demo.csv", newline="") as file:
+with open("test.csv", newline="") as file:
     records = list(csv.DictReader(file))
 
 x = prepare(records[:3], metadata)
@@ -108,7 +108,7 @@ print([metadata["labels"][i] for i in class_ids.tolist()])
 # ['benign', 'malignant', 'malignant']
 ```
 
-Or classify all 166 demo records:
+Or classify all 166 test records:
 
 ```sh
 python mass_inference.py
@@ -122,7 +122,7 @@ the data.
 
 ## How good is it?
 
-It gets 132 of the 166 demo records right (80%). Always answering "benign"
+It gets 132 of the 166 test records right (80%). Always answering "benign"
 would get 85 (51%).
 
 ## The radiologists' rating
@@ -133,7 +133,7 @@ malignancy). It is their answer to our question, so the model does not get to
 see it.
 
 It makes a nice comparison, though. Call a mass malignant when its rating is 5
-and you get 136 of the 166 demo records right (82%). Our model gets 132 from
+and you get 136 of the 166 test records right (82%). Our model gets 132 from
 the age and three descriptions, without the image.
 
 That is one small test, not a benchmark, and nothing like a clinical study.
@@ -145,18 +145,18 @@ You don't need any of this to use the model.
 - 131 of the 961 records have a missing value (a `?`), or 130 if you ignore
   the rating. We left out all 131 and kept the 830 complete ones.
 - A random shuffle (seed 497045) kept 20% of each class out of training: 166
-  records in `demo.csv`, 664 for training. `metadata.json` lists which rows
+  records in `test.csv`, 664 for training. `metadata.json` lists which rows
   went where.
 - The network is 11 → 12 → 2 with ReLU after the hidden layer.
 - Training was 500 updates of Adam on all 664 records at once, with learning
   rate 0.01 and weight decay 0.02.
-- We chose these settings before looking at any predictions for the demo
+- We chose these settings before looking at any predictions for the test
   records.
 - We trained with PyTorch 2.2.2. Retrain with another version and the numbers
   can change a little.
 
 Some ratings in the full file are outside 1 to 5 (a few 0s and 6s, and one
-55). None of those landed in `demo.csv`.
+55). None of those landed in `test.csv`.
 
 ## Data
 

@@ -1,4 +1,4 @@
-"""Classify all the demo records. Needs PyTorch; no network."""
+"""Classify all the test records. Needs PyTorch; no network."""
 import csv
 
 import torch
@@ -7,7 +7,7 @@ from mass_model import HERE, load_model, prepare
 
 def main():
     model, metadata = load_model()
-    with (HERE / "demo.csv").open(newline="") as file:
+    with (HERE / "test.csv").open(newline="") as file:
         records = list(csv.DictReader(file))
     x = prepare(records, metadata)
     with torch.inference_mode():

@@ -1,6 +1,6 @@
-"""How we made weights.pt, metadata.json and demo.csv. You don't need to run this.
+"""How we made weights.pt, metadata.json and test.csv. You don't need to run this.
 
-Nothing here was tuned using the demo records.
+Nothing here was tuned using the test records.
 """
 import csv
 import hashlib
@@ -67,7 +67,7 @@ def main():
     torch.save(model.state_dict(), HERE / "weights.pt")
     (HERE / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     # Save every held-out record, in file order. No cherry-picking!
-    with (HERE / "demo.csv").open("w", newline="") as file:
+    with (HERE / "test.csv").open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=["source_row", "age", "shape", "margin",
                                                   "density", "birads", "target"])
         writer.writeheader()

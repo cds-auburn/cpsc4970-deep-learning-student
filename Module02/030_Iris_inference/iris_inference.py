@@ -17,7 +17,7 @@ def main():
         predicted = probabilities.argmax(dim=1)
     labels = metadata["labels"]
     print("Inputs:", tuple(x.shape), "Outputs:", tuple(scores.shape))
-    print("sample  recorded    prediction  winning score")
+    print("sample  actual      prediction  winning score")
     for i, (target, label, p) in enumerate(zip(test_y.tolist(), predicted.tolist(),
                                                probabilities.max(dim=1).values.tolist())):
         print(f"{i:>6}  {labels[target]:<10}  {labels[label]:<10}  {p:.3f}")
